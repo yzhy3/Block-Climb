@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>Block Climb</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; font-family: "Courier New", monospace; }
+  html, body { margin: 0; width: 100%; height: 100%; min-height: 100vh; background: #111; overflow: hidden; font-family: "Courier New", monospace; }
   #wrap { position: absolute; left: 50%; top: 50%; width: 450px; height: 800px; transform-origin: center; }
   canvas { width: 450px; height: 800px; display: block; image-rendering: pixelated; background: #000; }
   #start {
@@ -61,10 +61,27 @@
   ctx.imageSmoothingEnabled = false;
 
   function fit() {
-    const s = Math.min(innerWidth / W, innerHeight / H);
+    const vw = (window.visualViewport && window.visualViewport.width) || document.documentElement.clientWidth || innerWidth || W;
+    const vh = (window.visualViewport && window.visualViewport.height) || document.documentElement.clientHeight || innerHeight || H;
+    let s = Math.min(vw / W, vh / H);
+    if (!isFinite(s) || s < 0.2) s = Math.max(0.2, isFinite(s) ? s : 1);
     wrap.style.transform = `translate(-50%,-50%) scale(${s})`;
   }
-  addEventListener('resize', fit); fit();
+  addEventListener('resize', fit);
+  addEventListener('orientationchange', fit);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', fit);
+  fit();
+  setTimeout(fit, 300);
+
+  // Muestra cualquier error de JavaScript en pantalla (en vez de quedarse en negro)
+  function showErr(m) {
+    const e = document.getElementById('msg');
+    if (e) e.textContent = 'Error: ' + m;
+    const st = document.getElementById('start');
+    if (st) st.style.display = 'flex';
+  }
+  addEventListener('error', (ev) => showErr(ev.message));
+  addEventListener('unhandledrejection', (ev) => showErr(String(ev.reason)));
 
   /* ================= AUDIO (Web Audio API) ================= */
   let ac = null;
@@ -409,7 +426,7 @@
   let last = performance.now();
   function loop(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    update(dt); draw();
+    try { update(dt); draw(); } catch (e) { showErr(e.message); }
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
