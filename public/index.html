@@ -2,45 +2,40 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Block Climb</title>
 <style>
-  html, body { margin: 0; width: 100%; height: 100%; min-height: 100vh; background: #222; overflow: hidden; font-family: "Courier New", monospace; }
-  #wrap { position: absolute; left: 0; top: 0; width: 450px; height: 800px; transform-origin: 0 0; background: #5b8cff; }
-  canvas { position: absolute; left: 0; top: 0; width: 450px; height: 800px; display: block; image-rendering: pixelated; background: #5b8cff; }
-  #start {
-    position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 14px; padding: 24px; box-sizing: border-box; text-align: center; color: #fff;
-    background: linear-gradient(#5b8cff 0, #5b8cff 52%, #4caf3a 52%, #4caf3a 55%, #8b5a2b 55%, #6b4423 100%);
-  }
-  #start h1 { margin: 0; font-size: 52px; line-height: 1; letter-spacing: 2px; color: #fff;
-    text-shadow: 4px 4px 0 #3a3a3a, 7px 7px 0 #000; }
-  #start h2 { margin: 0 0 18px; font-size: 16px; color: #ffd83a; text-shadow: 2px 2px 0 #000; }
-  .mc-input, .mc-btn { font-family: inherit; font-weight: bold; box-sizing: border-box; width: 100%; max-width: 330px; font-size: 18px; padding: 12px; }
-  .mc-input { background: #000; color: #fff; border: 3px solid; border-color: #373737 #fff #fff #373737; outline: none; text-align: center; }
-  .mc-btn { background: #7d7d7d; color: #fff; text-shadow: 2px 2px 0 #3a3a3a; border: 3px solid; border-color: #d0d0d0 #373737 #373737 #d0d0d0; cursor: pointer; }
-  .mc-btn:hover, .mc-btn:active { background: #6f8f5f; }
-  .mc-btn.small { font-size: 14px; padding: 8px; background: #5a5a5a; }
-  #msg { min-height: 20px; font-size: 14px; color: #fff; text-shadow: 2px 2px 0 #000; }
-  #tests { position: absolute; left: 0; right: 0; bottom: 8px; display: flex; justify-content: center; gap: 6px; z-index: 5; }
-  #tests button { font-family: inherit; font-weight: bold; font-size: 12px; color: #fff; padding: 10px 6px; min-width: 76px;
-    background: rgba(40,40,40,.85); border: 3px solid; border-color: #aaa #222 #222 #aaa; cursor: pointer; touch-action: manipulation; }
-  #tests button:active { background: rgba(90,120,70,.95); }
+  html, body { margin: 0; padding: 0; background: #222; color: #fff; font-family: "Courier New", monospace; }
+  #start { background: #5b8cff; text-align: center; padding: 10vh 16px 20px; box-sizing: border-box; color: #fff; }
+  #start h1 { margin: 0 0 6px; font-size: 46px; line-height: 1.05; letter-spacing: 2px; text-shadow: 4px 4px 0 #000; }
+  #start h2 { margin: 0 0 22px; font-size: 15px; color: #ffe14d; text-shadow: 2px 2px 0 #000; }
+  .mc-input, .mc-btn { display: block; margin: 10px auto; width: 92%; max-width: 330px; box-sizing: border-box; font-family: inherit; font-weight: bold; font-size: 18px; padding: 13px 10px; border-radius: 0; -webkit-appearance: none; appearance: none; }
+  .mc-input { background: #000; color: #fff; border: 3px solid #fff; outline: none; text-align: center; }
+  .mc-btn { background: #7d7d7d; color: #fff; border: 3px solid #333; border-top-color: #ddd; border-left-color: #ddd; text-shadow: 2px 2px 0 #333; }
+  .mc-btn.small { font-size: 14px; background: #5a5a5a; }
+  #msg { min-height: 22px; margin-top: 8px; font-size: 14px; color: #fff; text-shadow: 2px 2px 0 #000; }
+  #diag { margin-top: 18px; font-size: 12px; color: #fff; background: rgba(0,0,0,.45); padding: 8px; word-wrap: break-word; }
+  #gamebox { display: none; text-align: center; }
+  canvas { display: block; margin: 0 auto; width: 300px; height: 533px; background: #5b8cff; image-rendering: pixelated; }
+  #tests { display: flex; justify-content: center; gap: 4px; padding: 6px 4px; box-sizing: border-box; }
+  #tests button { flex: 1 1 0; min-width: 0; max-width: 84px; font-family: inherit; font-weight: bold; font-size: 11px; color: #fff; padding: 10px 2px; background: #444; border: 3px solid #999; border-bottom-color: #111; border-right-color: #111; border-radius: 0; touch-action: manipulation; }
+  #tests button:active { background: #6f8f5f; }
 </style>
 </head>
 <body>
-<div id="wrap">
+
+<div id="start">
+  <h1>BLOCK<br>CLIMB</h1>
+  <h2>TikTok LIVE Edition</h2>
+  <input id="user" class="mc-input" placeholder="@tu_usuario_de_tiktok" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button id="go" class="mc-btn">CONECTAR AL LIVE</button>
+  <button id="demo" class="mc-btn small">MODO PRUEBA (sin TikTok)</button>
+  <div id="msg">Cargando juego...</div>
+  <div id="diag">HTML: OK</div>
+</div>
+
+<div id="gamebox">
   <canvas id="game" width="450" height="800"></canvas>
-
-  <div id="start">
-    <h1>BLOCK<br>CLIMB</h1>
-    <h2>TikTok LIVE Edition</h2>
-    <input id="user" class="mc-input" placeholder="@tu_usuario_de_tiktok" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <button id="go" class="mc-btn">CONECTAR AL LIVE</button>
-    <button id="demo" class="mc-btn small">MODO PRUEBA (sin TikTok)</button>
-    <div id="msg">Cargando juego...</div>
-  </div>
-
   <div id="tests">
     <button data-t="block">🧱 BLOQUE</button>
     <button data-t="gold">⭐ ORO</button>
@@ -55,21 +50,28 @@
 (() => {
   /* ================= CONFIG ================= */
   const W = 450, H = 800, S = 64, GROUND = 700, CX = 225;
-  const wrap = document.getElementById('wrap');
   const cv = document.getElementById('game');
   const ctx = cv.getContext('2d');
   ctx.imageSmoothingEnabled = false;
+  const diagEl = document.getElementById('diag'), dg = { HTML: 'OK' };
+  function diag(k, v) { dg[k] = v; diagEl.textContent = Object.keys(dg).map((x) => x + ': ' + dg[x]).join('  |  '); }
+  function showGame() { document.getElementById('start').style.display = 'none'; document.getElementById('gamebox').style.display = 'block'; fit(); }
+  function showStart() { document.getElementById('start').style.display = 'block'; document.getElementById('gamebox').style.display = 'none'; fit(); }
+  diag('JS', 'OK'); diag('Canvas', ctx ? 'OK' : 'ERROR');
 
   function fit() {
-    const vw = (window.visualViewport && window.visualViewport.width) || document.documentElement.clientWidth || innerWidth || W;
-    const vh = (window.visualViewport && window.visualViewport.height) || document.documentElement.clientHeight || innerHeight || H;
-    let s = Math.min(vw / W, vh / H);
-    if (!isFinite(s) || s < 0.2) s = Math.max(0.2, isFinite(s) ? s : 1);
-    wrap.style.transform = `translate(${Math.round((vw - W * s) / 2)}px,${Math.round((vh - H * s) / 2)}px) scale(${s})`;
+    const vw = window.innerWidth || document.documentElement.clientWidth || W;
+    const vh = window.innerHeight || document.documentElement.clientHeight || H;
+    const t = document.getElementById('tests');
+    const th = (t && t.offsetHeight) || 56;
+    const s = Math.max(0.2, Math.min(vw / W, (vh - th - 6) / H));
+    cv.style.width = Math.floor(W * s) + 'px';
+    cv.style.height = Math.floor(H * s) + 'px';
+    const st = document.getElementById('start');
+    if (st) st.style.minHeight = vh + 'px';
   }
   addEventListener('resize', fit);
   addEventListener('orientationchange', fit);
-  if (window.visualViewport) window.visualViewport.addEventListener('resize', fit);
   fit();
   setTimeout(fit, 300);
 
@@ -77,8 +79,7 @@
   function showErr(m) {
     const e = document.getElementById('msg');
     if (e) e.textContent = 'Error: ' + m;
-    const st = document.getElementById('start');
-    if (st) st.style.display = 'flex';
+    showStart();
   }
   addEventListener('error', (ev) => showErr(ev.message));
   addEventListener('unhandledrejection', (ev) => showErr(String(ev.reason)));
@@ -432,11 +433,12 @@
   requestAnimationFrame(loop);
 
   /* ================= UI + SOCKET ================= */
-  const startEl = document.getElementById('start');
   const inp = document.getElementById('user');
   const msg = document.getElementById('msg');
   msg.textContent = '';
-  const socket = io();
+  let socket;
+  try { socket = io(); diag('Socket', 'conectando'); }
+  catch (e) { diag('Socket', 'ERROR (io no cargó)'); socket = { on() {}, emit() {} }; }
 
   document.getElementById('go').onclick = () => {
     const u = inp.value.trim().replace(/^@/, '');
@@ -446,14 +448,15 @@
     socket.emit('connect-tiktok', u);
   };
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('go').click(); });
-  document.getElementById('demo').onclick = () => { audio(); statusText = 'MODO PRUEBA'; startEl.style.display = 'none'; };
+  document.getElementById('demo').onclick = () => { audio(); statusText = 'MODO PRUEBA'; showGame(); };
 
   socket.on('status', (s) => {
-    if (s.ok) { statusText = '@' + (s.user || '') + ' EN VIVO'; startEl.style.display = 'none'; }
-    else { statusText = ''; msg.textContent = s.msg; startEl.style.display = 'flex'; }
+    if (s.ok) { statusText = '@' + (s.user || '') + ' EN VIVO'; showGame(); }
+    else { statusText = ''; msg.textContent = s.msg; showStart(); }
   });
   socket.on('action', handle);
-  socket.on('connect_error', () => { msg.textContent = 'No se pudo contactar con el servidor'; });
+  socket.on('connect', () => diag('Socket', 'OK'));
+  socket.on('connect_error', () => { diag('Socket', 'ERROR'); msg.textContent = 'No se pudo contactar con el servidor'; });
 
   /* ================= BOTONES DE PRUEBA ================= */
   const names = ['Steve_99', 'Alex', 'CreeperFan', 'DiamondKid', 'Herobrine', 'NoobMaster', 'Luna', 'Pixel'];
