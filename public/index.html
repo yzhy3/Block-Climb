@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Block Climb</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; font-family: "Courier New", monospace; }
+  #wrap { position: absolute; left: 50%; top: 50%; width: 450px; height: 800px; transform-origin: center; }
+  canvas { width: 450px; height: 800px; display: block; image-rendering: pixelated; background: #000; }
+  #start {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; padding: 24px; box-sizing: border-box; text-align: center; color: #fff;
+    background: linear-gradient(#5b8cff 0, #5b8cff 52%, #4caf3a 52%, #4caf3a 55%, #8b5a2b 55%, #6b4423 100%);
+  }
+  #start h1 { margin: 0; font-size: 52px; line-height: 1; letter-spacing: 2px; color: #fff;
+    text-shadow: 4px 4px 0 #3a3a3a, 7px 7px 0 #000; }
+  #start h2 { margin: 0 0 18px; font-size: 16px; color: #ffd83a; text-shadow: 2px 2px 0 #000; }
+  .mc-input, .mc-btn { font-family: inherit; font-weight: bold; box-sizing: border-box; width: 100%; max-width: 330px; font-size: 18px; padding: 12px; }
+  .mc-input { background: #000; color: #fff; border: 3px solid; border-color: #373737 #fff #fff #373737; outline: none; text-align: center; }
+  .mc-btn { background: #7d7d7d; color: #fff; text-shadow: 2px 2px 0 #3a3a3a; border: 3px solid; border-color: #d0d0d0 #373737 #373737 #d0d0d0; cursor: pointer; }
+  .mc-btn:hover, .mc-btn:active { background: #6f8f5f; }
+  .mc-btn.small { font-size: 14px; padding: 8px; background: #5a5a5a; }
+  #msg { min-height: 20px; font-size: 14px; color: #fff; text-shadow: 2px 2px 0 #000; }
+  #tests { position: absolute; left: 0; right: 0; bottom: 8px; display: flex; justify-content: center; gap: 6px; z-index: 5; }
+  #tests button { font-family: inherit; font-weight: bold; font-size: 12px; color: #fff; padding: 10px 6px; min-width: 76px;
+    background: rgba(40,40,40,.85); border: 3px solid; border-color: #aaa #222 #222 #aaa; cursor: pointer; touch-action: manipulation; }
+  #tests button:active { background: rgba(90,120,70,.95); }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="450" height="800"></canvas>
+
+  <div id="start">
+    <h1>BLOCK<br>CLIMB</h1>
+    <h2>TikTok LIVE Edition</h2>
+    <input id="user" class="mc-input" placeholder="@tu_usuario_de_tiktok" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button id="go" class="mc-btn">CONECTAR AL LIVE</button>
+    <button id="demo" class="mc-btn small">MODO PRUEBA (sin TikTok)</button>
+    <div id="msg"></div>
+  </div>
+
+  <div id="tests">
+    <button data-t="block">🧱 BLOQUE</button>
+    <button data-t="gold">⭐ ORO</button>
+    <button data-t="tnt">🧨 TNT</button>
+    <button data-t="creeper">💚 CREEPER</button>
+    <button data-t="reset">♻ RESET</button>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+(() => {
+  /* ================= CONFIG ================= */
+  const W = 450, H = 800, S = 64, GROUND = 700, CX = 225;
+  const wrap = document.getElementById('wrap');
+  const cv = document.getElementById('game');
+  const ctx = cv.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  function fit() {
+    const s = Math.min(innerWidth / W, innerHeight / H);
+    wrap.style.transform = `translate(-50%,-50%) scale(${s})`;
+  }
+  addEventListener('resize', fit); fit();
+
+  /* ================= AUDIO (Web Audio API) ================= */
+  let ac = null;
+  function audio() {
+    if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === 'suspended') ac.resume();
+    return ac;
+  }
+  function tone(f, d, type = 'square', vol = 0.15, slide = 0, delay = 0) {
+    const a = audio(), o = a.createOscillator(), g = a.createGain(), t = a.currentTime + delay;
+    o.type = type;
+    o.frequency.setValueAtTime(f, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, f + slide), t + d);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + d);
+    o.connect(g); g.connect(a.destination);
+    o.start(t); o.stop(t + d);
+  }
+  function noise(d, vol, type, f0, f1) {
+    const a = audio(), n = Math.floor(a.sampleRate * d);
+    const buf = a.createBuffer(1, n, a.sampleRate), ch = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) ch[i] = Math.random() * 2 - 1;
+    const s = a.createBufferSource(); s.buffer = buf;
+    const f = a.createBiquadFilter(); f.type = type;
+    f.frequency.setValueAtTime(f0, a.currentTime);
+    f.frequency.exponentialRampToValueAtTime(f1, a.currentTime + d);
+    const g = a.createGain();
+    g.gain.setValueAtTime(vol, a.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + d);
+    s.connect(f); f.connect(g); g.connect(a.destination);
+    s.start();
+  }
+  const sBlock   = () => { tone(190, 0.09, 'square', 0.12, -90); noise(0.07, 0.25, 'lowpass', 1400, 300); };
+  const sGold    = () => { tone(880, 0.12, 'triangle', 0.18); tone(1175, 0.12, 'triangle', 0.18, 0, 0.08); tone(1568, 0.25, 'triangle', 0.18, 0, 0.16); };
+  const sWhistle = () => tone(1300, 0.6, 'sine', 0.08, -1000);
+  const sBoom    = () => { noise(0.9, 0.7, 'lowpass', 1600, 60); tone(80, 0.6, 'sawtooth', 0.3, -50); };
+  const sSmall   = () => { noise(0.35, 0.35, 'lowpass', 1200, 80); tone(120, 0.25, 'sawtooth', 0.15, -60); };
+  const sHiss    = () => noise(1.8, 0.22, 'highpass', 1500, 7000);
+
+  /* ================= ESTADO ================= */
+  let blocks = [], tnts = [], creepers = [], parts = [], floats = [], feed = [], queue = [];
+  let camY = 0, shake = 0, flash = 0, T = 0, qT = 0;
+  let statusText = '', started = false;
+  const steve = { y: GROUND, jump: 0, build: 0 };
+  const imgCache = {};
+  const topY = () => GROUND - blocks.length * S;
+
+  function getImg(url) {
+    if (!url) return null;
+    if (imgCache[url]) return imgCache[url];
+    const i = new Image();
+    i.onerror = () => { i.bad = true; };
+    i.src = url;
+    imgCache[url] = i;
+    return i;
+  }
+  function rng(s) { return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+  function hc(s) { let h = 0; for (const c of (s || 'x')) h = (h * 31 + c.charCodeAt(0)) >>> 0; return `hsl(${h % 360},60%,55%)`; }
+
+  /* ================= TEXTURAS ================= */
+  function makeTex(type, seed) {
+    const c = document.createElement('canvas'); c.width = c.height = S;
+    const g = c.getContext('2d'), r = rng(seed);
+    const pal = { stone: ['#7d7d7d', '#6a6a6a', '#909090'], dirt: ['#8b5a2b', '#734a22', '#a06a35'], gold: ['#f5c518', '#d9a400', '#ffe766'] }[type];
+    g.fillStyle = pal[0]; g.fillRect(0, 0, S, S);
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      const v = r();
+      if (v < 0.3) { g.fillStyle = pal[1]; g.fillRect(x * 8, y * 8, 8, 8); }
+      else if (v > 0.8) { g.fillStyle = pal[2]; g.fillRect(x * 8, y * 8, 8, 8); }
+    }
+    g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 4; g.strokeRect(2, 2, S - 4, S - 4);
+    return c;
+  }
+  const ledgeTex = makeTex('stone', 777);
+
+  /* ================= ACCIONES ================= */
+  function R(c, x, y, w, h) { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), w, h); }
+  function txt(s, x, y, sz, c = '#fff', al = 'left') {
+    ctx.font = `bold ${sz}px "Courier New", monospace`; ctx.textAlign = al;
+    ctx.fillStyle = '#000'; ctx.fillText(s, x + 2, y + 2);
+    ctx.fillStyle = c; ctx.fillText(s, x, y);
+  }
+  function addFeed(text, color) { feed.push({ text, color, t: T }); if (feed.length > 6) feed.shift(); }
+  function floatText(text, x, y, color) { floats.push({ text, x, y, color, life: 1.6 }); }
+  function burst(x, y, color, n, pw = 5) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, v = Math.random() * pw + 1;
+      parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 2, life: 0.6 + Math.random() * 0.8, size: 4 + Math.random() * 8, color });
+    }
+  }
+
+  function addBlock(u, gold) {
+    const type = gold ? 'gold' : (Math.random() < 0.35 ? 'dirt' : 'stone');
+    blocks.push({ tex: makeTex(type, (Math.random() * 1e9) | 0), img: getImg(u.avatar), pop: 0, gold, name: u.name || 'Anónimo', col: gold ? '#f5c518' : (type === 'dirt' ? '#8b5a2b' : '#7d7d7d') });
+    steve.jump = 1; steve.build = 0.5;
+    if (gold) { sGold(); burst(CX, topY(), '#ffd83a', 16); addFeed('⭐ ' + (u.name || 'Anónimo') + ' bloque dorado', '#ffd83a'); }
+    else sBlock();
+    floatText(u.name || 'Anónimo', CX, topY() - 110, gold ? '#ffd83a' : '#fff');
+  }
+
+  function destroyTop(n) {
+    n = Math.min(n, blocks.length);
+    for (let k = 0; k < n; k++) {
+      const b = blocks.pop();
+      const y = GROUND - (blocks.length + 1) * S + S / 2;
+      burst(CX, y, b.col, 10, 6);
+    }
+    steve.jump = 1;
+  }
+
+  function explode(x, y, big) {
+    big ? sBoom() : sSmall();
+    burst(x, y, '#ff9a1f', big ? 30 : 14, big ? 9 : 6);
+    burst(x, y, '#555', big ? 20 : 8, big ? 7 : 4);
+    burst(x, y, '#ffe27a', big ? 14 : 6, 5);
+    shake = big ? 24 : 12;
+    flash = big ? 0.8 : 0.3;
+  }
+
+  function tntRain(u) {
+    sWhistle();
+    addFeed('🧨 ' + (u.name || 'Anónimo') + ' lanzó TNT!', '#ff6b4a');
+    for (let i = 0; i < 8; i++) {
+      setTimeout(() => {
+        const x = i % 3 === 0 ? CX + (Math.random() - 0.5) * 40 : CX + (Math.random() - 0.5) * 260;
+        tnts.push({ x, y: camY - 60, vy: 2 });
+      }, i * 180);
+    }
+  }
+
+  function addCreeper(u) {
+    if (creepers.length >= 2) return;
+    creepers.push({ side: creepers.length % 2 === 0 ? 1 : -1, drop: -520, vy: 0, st: 'drop', t: 0 });
+    addFeed('💚 ' + (u.name || 'Anónimo') + ' invocó un Creeper!', '#6bff6b');
+  }
+
+  function handle(a) {
+    started = true;
+    if (a.type === 'block') { if (queue.length < 80) queue.push(a); }
+    else if (a.type === 'gold') addBlock(a, true);
+    else if (a.type === 'tnt') tntRain(a);
+    else if (a.type === 'creeper') addCreeper(a);
+  }
+
+  function resetGame() { blocks = []; tnts = []; creepers = []; parts = []; floats = []; queue = []; feed = []; steve.y = GROUND; camY = 0; }
+
+  /* ================= UPDATE ================= */
+  function update(dt) {
+    T += dt;
+    qT -= dt;
+    if (qT <= 0 && queue.length) {
+      addBlock(queue.shift(), false);
+      qT = queue.length > 30 ? 0.05 : queue.length > 10 ? 0.1 : 0.2;
+    }
+    steve.y += (topY() - steve.y) * Math.min(1, dt * 10);
+    steve.jump = Math.max(0, steve.jump - dt * 2.8);
+    steve.build = Math.max(0, steve.build - dt);
+    const target = Math.min(0, topY() - 450);
+    camY += (target - camY) * Math.min(1, dt * 4);
+    for (const b of blocks) b.pop = Math.min(1, b.pop + dt * 6);
+
+    for (let i = tnts.length - 1; i >= 0; i--) {
+      const t = tnts[i];
+      t.vy = Math.min(14, t.vy + 0.35); t.y += t.vy;
+      if (blocks.length > 0 && Math.abs(t.x - CX) < S / 2 + 8 && t.y + 18 >= topY()) {
+        explode(t.x, topY(), false); destroyTop(2); tnts.splice(i, 1);
+      } else if (t.y + 18 >= GROUND) {
+        if (t.y < camY + H + 60) explode(t.x, GROUND, false);
+        tnts.splice(i, 1);
+      }
+    }
+
+    for (let i = creepers.length - 1; i >= 0; i--) {
+      const c = creepers[i];
+      if (c.st === 'drop') {
+        c.vy += 0.8; c.drop += c.vy;
+        if (c.drop >= 0) { c.drop = 0; c.st = 'fuse'; c.t = 0; sHiss(); }
+      } else {
+        c.t += dt;
+        if (c.t > 1.8) {
+          explode(CX + c.side * S, topY() - 30, true);
+          destroyTop(5);
+          creepers.splice(i, 1);
+        }
+      }
+    }
+
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i];
+      p.vy += 0.4; p.x += p.vx; p.y += p.vy; p.life -= dt;
+      if (p.life <= 0) parts.splice(i, 1);
+    }
+    for (let i = floats.length - 1; i >= 0; i--) {
+      const f = floats[i]; f.y -= 30 * dt; f.life -= dt;
+      if (f.life <= 0) floats.splice(i, 1);
+    }
+    shake = Math.max(0, shake - dt * 22);
+    flash = Math.max(0, flash - dt * 2.5);
+  }
+
+  /* ================= DIBUJO ================= */
+  const lerpC = (a, b, t) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`;
+  const stars = Array.from({ length: 50 }, () => ({ x: Math.random() * W, y: Math.random() * H, s: Math.random() * 2 + 1 }));
+  const clouds = Array.from({ length: 8 }, (_, i) => ({ x: Math.random() * W, y: i * 150, w: 60 + Math.random() * 60, v: 4 + Math.random() * 6 }));
+
+  function drawBg() {
+    const h = Math.min(1, blocks.length / 50);
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, lerpC([120, 167, 255], [10, 10, 40], h));
+    g.addColorStop(1, lerpC([190, 220, 255], [30, 20, 70], h));
+    ctx.fillStyle = g; ctx.fillRect(-20, -20, W + 40, H + 40);
+    if (h > 0.25) {
+      ctx.globalAlpha = Math.min(1, h * 1.3);
+      for (const s of stars) R('#fff', s.x, s.y, s.s, s.s);
+      ctx.globalAlpha = 1;
+    }
+    ctx.globalAlpha = 1 - h * 0.7;
+    for (const c of clouds) {
+      const cy = (((c.y - camY * 0.5) % 1200) + 1200) % 1200 - 200;
+      const cx = ((c.x + T * c.v) % (W + 200)) - 100;
+      R('#fff', cx, cy, c.w, 18); R('#fff', cx + 14, cy - 12, c.w - 28, 14);
+    }
+    ctx.globalAlpha = 1;
+    const gy = GROUND - camY;
+    if (gy < H) {
+      R('#4caf3a', -20, gy, W + 40, 16);
+      R('#8b5a2b', -20, gy + 16, W + 40, H);
+      for (let x = -20; x < W + 20; x += 32) R('#734a22', x + ((x / 32) % 2) * 8, gy + 30 + ((x / 8) % 3) * 22, 14, 10);
+    }
+  }
+
+  function drawBlock(b, i) {
+    const sy = GROUND - (i + 1) * S - camY;
+    if (sy > H || sy < -S) return;
+    const x = CX - S / 2;
+    ctx.save();
+    if (b.pop < 1) {
+      const s = 0.5 + 0.5 * b.pop;
+      ctx.translate(CX, sy + S); ctx.scale(s, s); ctx.translate(-CX, -(sy + S));
+    }
+    ctx.drawImage(b.tex, x, sy);
+    const ax = x + 16, ay = sy + 16;
+    R('#000', ax - 2, ay - 2, 36, 36);
+    if (b.img && b.img.complete && b.img.naturalWidth && !b.img.bad) {
+      ctx.drawImage(b.img, ax, ay, 32, 32);
+    } else {
+      R(hc(b.name), ax, ay, 32, 32); R('#111', ax + 7, ay + 9, 5, 5); R('#111', ax + 20, ay + 9, 5, 5); R('#111', ax + 9, ay + 21, 14, 3);
+    }
+    ctx.restore();
+  }
+
+  function drawSteve(x, F, sw) {
+    R('#3b3f9e', x - 14, F - 32, 14, 32); R('#2e3180', x, F - 32, 14, 32);
+    R('#00a9a9', x - 14, F - 72, 28, 40);
+    for (const d of [-1, 1]) {
+      ctx.save(); ctx.translate(x + d * 19, F - 70);
+      ctx.rotate(d * 0.1 + (d === 1 ? sw : -sw * 0.5));
+      R('#00a9a9', -5, 0, 10, 24); R('#b98a69', -5, 24, 10, 12);
+      ctx.restore();
+    }
+    R('#b98a69', x - 14, F - 100, 28, 28);
+    R('#4a2f1b', x - 14, F - 100, 28, 8); R('#4a2f1b', x - 14, F - 92, 4, 6); R('#4a2f1b', x + 10, F - 92, 4, 6);
+    R('#fff', x - 10, F - 86, 8, 5); R('#fff', x + 2, F - 86, 8, 5);
+    R('#3a4fd8', x - 6, F - 86, 4, 5); R('#3a4fd8', x + 2, F - 86, 4, 5);
+    R('#7a4a32', x - 5, F - 76, 10, 4);
+  }
+
+  function drawCreeper(x, F, fl, sc) {
+    ctx.save(); ctx.translate(x, F); ctx.scale(sc, sc);
+    const g = fl ? '#fff' : '#4caf50', d = fl ? '#e6e6e6' : '#3a8a3d', k = fl ? '#999' : '#111';
+    R(d, -14, -24, 12, 24); R(d, 2, -24, 12, 24);
+    R(g, -12, -60, 24, 38);
+    R(g, -18, -98, 36, 36); R(d, -18, -98, 36, 6);
+    R(k, -14, -86, 10, 10); R(k, 4, -86, 10, 10);
+    R(k, -6, -76, 12, 14); R(k, -10, -68, 4, 10); R(k, 6, -68, 4, 10);
+    ctx.restore();
+  }
+
+  function drawTNT(t) {
+    const x = t.x, y = t.y - camY, fl = Math.floor(T * 10) % 2 === 0;
+    R(fl ? '#ff5a4a' : '#d62828', x - 18, y - 18, 36, 36);
+    R('#f2f2f2', x - 18, y - 6, 36, 12);
+    ctx.font = 'bold 10px "Courier New", monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#000';
+    ctx.fillText('TNT', x, y + 4);
+    R('#222', x - 18, y - 18, 36, 2); R('#222', x - 18, y + 16, 36, 2);
+  }
+
+  function draw() {
+    ctx.save();
+    if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+    drawBg();
+
+    blocks.forEach(drawBlock);
+
+    // Creepers + repisa
+    for (const c of creepers) {
+      const cx = CX + c.side * S, ty = topY() - camY;
+      if (blocks.length > 0) ctx.drawImage(ledgeTex, cx - S / 2, ty);
+      const fuse = c.st === 'fuse';
+      const fl = fuse && Math.floor(c.t * 8) % 2 === 0;
+      const sc = fuse ? 1 + (c.t / 1.8) * 0.35 : 1;
+      drawCreeper(cx, ty + c.drop, fl, sc);
+    }
+
+    // Steve
+    const off = Math.sin(steve.jump * Math.PI) * 36;
+    const sw = steve.build > 0 ? -2.3 + Math.sin(T * 18) * 0.6 : Math.sin(T * 3) * 0.1;
+    drawSteve(CX, steve.y - camY - off, sw);
+
+    tnts.forEach(drawTNT);
+
+    for (const p of parts) {
+      ctx.globalAlpha = Math.max(0, Math.min(1, p.life * 2));
+      R(p.color, p.x - p.size / 2, p.y - camY - p.size / 2, p.size, p.size);
+    }
+    ctx.globalAlpha = 1;
+    for (const f of floats) {
+      ctx.globalAlpha = Math.max(0, Math.min(1, f.life * 1.5));
+      txt(f.text.slice(0, 16), f.x, f.y - camY, 14, f.color, 'center');
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    if (flash > 0) { ctx.globalAlpha = Math.min(1, flash); R('#fff', 0, 0, W, H); ctx.globalAlpha = 1; }
+
+    // HUD
+    txt('BLOCK CLIMB', W / 2, 34, 24, '#ffd83a', 'center');
+    txt('ALTURA: ' + blocks.length + ' bloques', W / 2, 60, 16, '#fff', 'center');
+    if (statusText) txt(statusText, W / 2, 80, 12, '#9dff9d', 'center');
+    let fy = 110;
+    for (const f of feed) {
+      const age = T - f.t;
+      if (age > 7) continue;
+      ctx.globalAlpha = Math.max(0, Math.min(1, (7 - age)));
+      txt(f.text.slice(0, 30), 12, fy, 13, f.color, 'left');
+      fy += 20;
+    }
+    ctx.globalAlpha = 1;
+    if (!started && blocks.length === 0) txt('Esperando comentarios, likes y regalos...', W / 2, 400, 13, '#fff', 'center');
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    update(dt); draw();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  /* ================= UI + SOCKET ================= */
+  const startEl = document.getElementById('start');
+  const inp = document.getElementById('user');
+  const msg = document.getElementById('msg');
+  const socket = io();
+
+  document.getElementById('go').onclick = () => {
+    const u = inp.value.trim().replace(/^@/, '');
+    if (!u) { msg.textContent = 'Escribe tu usuario de TikTok'; return; }
+    audio();
+    msg.textContent = 'Conectando...';
+    socket.emit('connect-tiktok', u);
+  };
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('go').click(); });
+  document.getElementById('demo').onclick = () => { audio(); statusText = 'MODO PRUEBA'; startEl.style.display = 'none'; };
+
+  socket.on('status', (s) => {
+    if (s.ok) { statusText = '@' + (s.user || '') + ' EN VIVO'; startEl.style.display = 'none'; }
+    else { statusText = ''; msg.textContent = s.msg; startEl.style.display = 'flex'; }
+  });
+  socket.on('action', handle);
+  socket.on('connect_error', () => { msg.textContent = 'No se pudo contactar con el servidor'; });
+
+  /* ================= BOTONES DE PRUEBA ================= */
+  const names = ['Steve_99', 'Alex', 'CreeperFan', 'DiamondKid', 'Herobrine', 'NoobMaster', 'Luna', 'Pixel'];
+  document.querySelectorAll('#tests button').forEach((b) => {
+    b.addEventListener('click', () => {
+      audio();
+      const t = b.dataset.t;
+      if (t === 'reset') { resetGame(); return; }
+      handle({ type: t, name: names[Math.floor(Math.random() * names.length)] + Math.floor(Math.random() * 99), avatar: null });
+    });
+  });
+})();
+</script>
+</body>
+</html>
